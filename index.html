@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Package diagnostics · BeastHub</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font: 16px/1.5 system-ui, sans-serif;
+      color: #f5f1eb;
+      background: #101010;
+      --panel: #1a1918;
+      --border: #38332f;
+      --muted: #c5bbb1;
+      --accent: #ffad54;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1160px; margin: auto; padding: 56px 28px 72px; }
+    header { border-bottom: 1px solid var(--border); padding: 0 0 27px; margin-bottom: 24px; }
+    header p { color: var(--accent); font-weight: 700; margin: 0 0 6px; }
+    h1, h2 { margin: 0; line-height: 1.16; }
+    h1 { font-size: clamp(2rem, 5.5vw, 3.45rem); letter-spacing: -.055em; }
+    h2 { font-size: 1.25rem; letter-spacing: -.02em; }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      margin-bottom: 20px;
+      padding: 22px;
+    }
+
+    .heading-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+
+    label { display: block; margin-bottom: 5px; font-size: .875rem; font-weight: 650; }
+    .hint, #report-count, #empty, td time { color: var(--muted); }
+    .hint { font-size: .9rem; margin: 8px 0 18px; }
+
+    textarea, input {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #121111;
+      padding: 11px 12px;
+      color: inherit;
+      font: inherit;
+    }
+
+    textarea {
+      min-height: 112px;
+      resize: vertical;
+      font: .84rem/1.55 ui-monospace, monospace;
+    }
+
+    .form-footer { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+    button {
+      min-height: 42px;
+      padding: 0 16px;
+      border: 0;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #211308;
+      font: inherit;
+      font-weight: 750;
+      cursor: pointer;
+    }
+    button:hover { background: #ffc17e; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    #import-status { font-size: .88rem; margin: 0; color: #bfe0af; }
+    #import-status[data-error="true"] { color: #ffaeaa; }
+    #report-count { margin: 5px 0 0; font-size: .875rem; }
+    .search { width: min(100%, 300px); }
+    .table-wrap { overflow-x: auto; border-top: 1px solid var(--border); }
+    table { width: 100%; min-width: 760px; border-collapse: collapse; text-align: left; }
+    th, td { padding: 12px 12px 12px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-size: .8rem; font-weight: 700; }
+    td { font-size: .875rem; overflow-wrap: anywhere; }
+    td:first-child { width: 170px; }
+    td:nth-child(2) { font-weight: 650; }
+    td:nth-child(3), td:nth-child(4) { font: .79rem/1.55 ui-monospace, monospace; }
+    tr:last-child td { border-bottom: 0; }
+    #empty { margin: 0; padding: 18px 0 4px; }
+    [hidden] { display: none !important; }
+
+    @media (max-width: 620px) {
+      main { padding: 30px 14px 42px; }
+      .panel { padding: 16px; }
+      .search { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p>BeastHub</p>
+      <h1>Package diagnostics</h1>
+    </header>
+
+    <section class="panel" aria-labelledby="import-heading">
+      <h2 id="import-heading">Import reports</h2>
+      <p class="hint" id="import-hint">Use Copy reports in BeastHub and paste the JSON here.</p>
+      <form id="import-form">
+        <label for="payload">Report JSON</label>
+        <textarea id="payload" required aria-describedby="import-hint" spellcheck="false"></textarea>
+        <div class="form-footer">
+          <button type="submit">Import</button>
+          <p id="import-status" role="status"></p>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel" aria-labelledby="reports-heading">
+      <div class="heading-row">
+        <div>
+          <h2 id="reports-heading">Format rejections</h2>
+          <p id="report-count">0 reports</p>
+        </div>
+        <div class="search">
+          <label for="search">Search reports</label>
+          <input id="search" type="search" placeholder="Item, asset, or package">
+        </div>
+      </div>
+      <div class="table-wrap">
+        <p id="empty">No reports imported.</p>
+        <table id="report-table" hidden>
+          <thead>
+            <tr>
+              <th scope="col">Time (PHT)</th>
+              <th scope="col">Item</th>
+              <th scope="col">Asset file</th>
+              <th scope="col">Package</th>
+              <th scope="col">App version</th>
+            </tr>
+          </thead>
+          <tbody id="reports"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <script>
+    const records = new Map();
+    const byId = id => document.getElementById(id);
+    const form = byId("import-form");
+    const payload = byId("payload");
+    const status = byId("import-status");
+    const search = byId("search");
+    const table = byId("report-table");
+    const rows = byId("reports");
+    const empty = byId("empty");
+    const count = byId("report-count");
+    const dateFormat = new Intl.DateTimeFormat("en-PH", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "Asia/Manila"
+    });
+
+    function validReport(record) {
+      return record && record.code === "unsupported_media_format" &&
+        typeof record.id === "string" && /^[0-9a-f-]{36}$/i.test(record.id) &&
+        Number.isFinite(record.time) && record.time > 0 && record.time <= 8640000000000000 &&
+        ["item", "file", "package", "appVersion"].every(key =>
+          typeof record[key] === "string" && record[key].length <= 180);
+    }
+
+    function appendRow(record) {
+      const row = document.createElement("tr");
+      const stamp = document.createElement("td");
+      const time = document.createElement("time");
+      time.dateTime = new Date(record.time).toISOString();
+      time.textContent = dateFormat.format(record.time);
+      stamp.append(time);
+      row.append(stamp);
+      for (const field of ["item", "file", "package", "appVersion"]) {
+        const cell = document.createElement("td");
+        cell.textContent = record[field] || "—";
+        row.append(cell);
+      }
+      rows.append(row);
+    }
+
+    function render() {
+      const query = search.value.trim().toLowerCase();
+      const matches = Array.from(records.values())
+        .filter(record => [record.item, record.file, record.package, record.appVersion]
+          .some(text => text.toLowerCase().includes(query)))
+        .sort((first, second) => second.time - first.time);
+      rows.replaceChildren();
+      matches.forEach(appendRow);
+      table.hidden = matches.length === 0;
+      empty.hidden = matches.length > 0;
+      empty.textContent = records.size ? "No matching reports." : "No reports imported.";
+      count.textContent = query
+        ? matches.length + " of " + records.size + " reports"
+        : records.size + (records.size === 1 ? " report" : " reports");
+    }
+
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      try {
+        if (payload.value.length > 1000000) throw new Error("This report export is too large.");
+        const batch = JSON.parse(payload.value);
+        if (!batch || batch.schema !== 1 || !Array.isArray(batch.reports) ||
+            batch.reports.length === 0 || !batch.reports.every(validReport)) {
+          throw new Error("Paste a BeastHub report export.");
+        }
+        const previous = records.size;
+        for (const record of batch.reports) {
+          if (!records.has(record.id)) records.set(record.id, record);
+        }
+        const added = records.size - previous;
+        status.dataset.error = "false";
+        status.textContent = added ? "Imported " + added + (added === 1 ? " report." : " reports.")
+          : "These reports are already imported.";
+        payload.value = "";
+        render();
+      } catch (error) {
+        status.dataset.error = "true";
+        status.textContent = error instanceof SyntaxError ? "Paste valid report JSON." : error.message;
+      }
+    });
+
+    search.addEventListener("input", render);
+  </script>
+</body>
+</html>
